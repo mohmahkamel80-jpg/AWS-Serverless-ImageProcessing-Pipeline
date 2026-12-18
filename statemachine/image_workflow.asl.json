@@ -1,0 +1,329 @@
+{
+  "Comment": "Image workflow: validate -> [thumbnail | resize + watermark | metadata] -> store -> notify. Failures are recorded and notified.",
+  "StartAt": "ValidateImage",
+  "TimeoutSeconds": 900,
+  "States": {
+    "ValidateImage": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${ValidateFunctionArn}",
+        "Payload": {
+          "imageId.$": "$.imageId",
+          "bucket.$": "$.bucket",
+          "key.$": "$.key"
+        }
+      },
+      "ResultSelector": {
+        "format.$": "$.Payload.format",
+        "width.$": "$.Payload.width",
+        "height.$": "$.Payload.height",
+        "sizeBytes.$": "$.Payload.sizeBytes"
+      },
+      "ResultPath": "$.validation",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "RecordFailure"
+        }
+      ],
+      "Next": "ProcessImage"
+    },
+    "ProcessImage": {
+      "Type": "Parallel",
+      "Comment": "Three independent branches run concurrently. Results land in $.results[0..2].",
+      "ResultPath": "$.results",
+      "Branches": [
+        {
+          "StartAt": "CreateThumbnail",
+          "States": {
+            "CreateThumbnail": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${ResizeFunctionArn}",
+                "Payload": {
+                  "imageId.$": "$.imageId",
+                  "bucket.$": "$.bucket",
+                  "key.$": "$.key",
+                  "variant": "thumbnail"
+                }
+              },
+              "ResultSelector": {
+                "key.$": "$.Payload.key",
+                "width.$": "$.Payload.width",
+                "height.$": "$.Payload.height"
+              },
+              "ResultPath": "$.thumbnail",
+              "OutputPath": "$.thumbnail",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.AWSLambdaException",
+                    "Lambda.SdkClientException",
+                    "Lambda.TooManyRequestsException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 3,
+                  "BackoffRate": 2.0
+                }
+              ],
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "ResizeFullRes",
+          "States": {
+            "ResizeFullRes": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${ResizeFunctionArn}",
+                "Payload": {
+                  "imageId.$": "$.imageId",
+                  "bucket.$": "$.bucket",
+                  "key.$": "$.key",
+                  "variant": "full"
+                }
+              },
+              "ResultSelector": {
+                "key.$": "$.Payload.key"
+              },
+              "ResultPath": "$.resized",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.AWSLambdaException",
+                    "Lambda.SdkClientException",
+                    "Lambda.TooManyRequestsException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 3,
+                  "BackoffRate": 2.0
+                }
+              ],
+              "Next": "ApplyWatermark"
+            },
+            "ApplyWatermark": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${WatermarkFunctionArn}",
+                "Payload": {
+                  "imageId.$": "$.imageId",
+                  "key.$": "$.resized.key"
+                }
+              },
+              "ResultSelector": {
+                "key.$": "$.Payload.key",
+                "width.$": "$.Payload.width",
+                "height.$": "$.Payload.height"
+              },
+              "ResultPath": "$.watermarked",
+              "OutputPath": "$.watermarked",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.AWSLambdaException",
+                    "Lambda.SdkClientException",
+                    "Lambda.TooManyRequestsException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 3,
+                  "BackoffRate": 2.0
+                }
+              ],
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "ExtractMetadata",
+          "States": {
+            "ExtractMetadata": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${MetadataFunctionArn}",
+                "Payload": {
+                  "imageId.$": "$.imageId",
+                  "bucket.$": "$.bucket",
+                  "key.$": "$.key"
+                }
+              },
+              "ResultSelector": {
+                "width.$": "$.Payload.width",
+                "height.$": "$.Payload.height",
+                "format.$": "$.Payload.format"
+              },
+              "ResultPath": "$.metadata",
+              "OutputPath": "$.metadata",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.AWSLambdaException",
+                    "Lambda.SdkClientException",
+                    "Lambda.TooManyRequestsException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 3,
+                  "BackoffRate": 2.0
+                }
+              ],
+              "End": true
+            }
+          }
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "RecordFailure"
+        }
+      ],
+      "Next": "StoreResult"
+    },
+    "StoreResult": {
+      "Type": "Task",
+      "Comment": "Direct DynamoDB integration - no Lambda needed to mark the image COMPLETED.",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${TableName}",
+        "Key": {
+          "imageId": {
+            "S.$": "$.imageId"
+          }
+        },
+        "UpdateExpression": "SET #st = :st, #tk = :tk, #fk = :fk, #pa = :pa, #ua = :pa, #ex = :ex",
+        "ExpressionAttributeNames": {
+          "#st": "status",
+          "#tk": "thumbnailKey",
+          "#fk": "fullKey",
+          "#pa": "processedAt",
+          "#ua": "updatedAt",
+          "#ex": "executionArn"
+        },
+        "ExpressionAttributeValues": {
+          ":st": {
+            "S": "COMPLETED"
+          },
+          ":tk": {
+            "S.$": "$.results[0].key"
+          },
+          ":fk": {
+            "S.$": "$.results[1].key"
+          },
+          ":pa": {
+            "S.$": "$$.State.EnteredTime"
+          },
+          ":ex": {
+            "S.$": "$$.Execution.Id"
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "NotifySuccess"
+    },
+    "NotifySuccess": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${TopicArn}",
+        "Subject": "Image processed",
+        "Message.$": "States.Format('Image {} was processed successfully. Thumbnail: {} Full-resolution: {}', $.imageId, $.results[0].key, $.results[1].key)",
+        "MessageAttributes": {
+          "status": {
+            "DataType": "String",
+            "StringValue": "COMPLETED"
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "WorkflowSucceeded"
+    },
+    "WorkflowSucceeded": {
+      "Type": "Succeed"
+    },
+    "RecordFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${TableName}",
+        "Key": {
+          "imageId": {
+            "S.$": "$.imageId"
+          }
+        },
+        "UpdateExpression": "SET #st = :st, #er = :er, #ca = :ca, #ua = :ua, #ex = :ex",
+        "ExpressionAttributeNames": {
+          "#st": "status",
+          "#er": "errorType",
+          "#ca": "errorCause",
+          "#ua": "updatedAt",
+          "#ex": "executionArn"
+        },
+        "ExpressionAttributeValues": {
+          ":st": {
+            "S": "FAILED"
+          },
+          ":er": {
+            "S.$": "$.error.Error"
+          },
+          ":ca": {
+            "S.$": "$.error.Cause"
+          },
+          ":ua": {
+            "S.$": "$$.State.EnteredTime"
+          },
+          ":ex": {
+            "S.$": "$$.Execution.Id"
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "NotifyFailure"
+    },
+    "NotifyFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${TopicArn}",
+        "Subject": "Image processing failed",
+        "Message.$": "States.Format('Image {} failed with error {}.', $.imageId, $.error.Error)",
+        "MessageAttributes": {
+          "status": {
+            "DataType": "String",
+            "StringValue": "FAILED"
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "WorkflowFailed"
+    },
+    "WorkflowFailed": {
+      "Type": "Fail",
+      "ErrorPath": "$.error.Error",
+      "CausePath": "$.error.Cause"
+    }
+  }
+}
