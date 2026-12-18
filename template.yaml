@@ -1,0 +1,635 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Serverless image processing pipeline. S3 uploads publish events to SQS (with a DLQ);
+  a Lambda dispatcher starts a Step Functions workflow (validate -> thumbnail | resize + watermark | metadata -> store -> notify);
+  results are served through CloudFront. API Gateway issues pre-signed upload URLs; DynamoDB stores image metadata; SNS sends notifications.
+
+# ---------------------------------------------------------------------------
+# Parameters
+# ---------------------------------------------------------------------------
+Parameters:
+  ProjectName:
+    Type: String
+    Default: image-pipeline
+    AllowedPattern: '^[a-z0-9-]{3,20}$'
+    Description: Prefix for resource names (lowercase letters, digits, hyphens). Must be unique per account and region.
+  NotificationEmail:
+    Type: String
+    Default: ''
+    Description: Optional. Email address subscribed to job completion/failure notifications (you must confirm the subscription email).
+  WatermarkText:
+    Type: String
+    Default: Serverless Image Pipeline
+    Description: Text stamped on the full-resolution image.
+  OutputFormat:
+    Type: String
+    Default: WEBP
+    AllowedValues: [WEBP, JPEG, PNG]
+    Description: Image format of the processed outputs.
+  MaxUploadMB:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    MaxValue: 100
+    Description: Maximum accepted upload size in MB (enforced by the validate step).
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: CORS origin allowed to call the API and upload to S3 from a browser. Restrict this in production.
+  CloudFrontPriceClass:
+    Type: String
+    Default: PriceClass_100
+    AllowedValues: [PriceClass_100, PriceClass_200, PriceClass_All]
+    Description: Edge locations used by CloudFront. PriceClass_100 is the cheapest (North America and Europe).
+
+Conditions:
+  HasNotificationEmail: !Not [!Equals [!Ref NotificationEmail, '']]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    MemorySize: 256
+    Timeout: 15
+    Tracing: Active
+    Environment:
+      Variables:
+        LOG_LEVEL: INFO
+
+Resources:
+  # -------------------------------------------------------------------------
+  # Messaging: SQS ingest queue + dead-letter queue + alarm
+  # -------------------------------------------------------------------------
+  IngestDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ProjectName}-ingest-dlq'
+      MessageRetentionPeriod: 1209600 # 14 days to investigate and redrive
+      SqsManagedSseEnabled: true
+
+  IngestQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ProjectName}-ingest'
+      # AWS recommends visibility timeout >= 6x the consumer Lambda timeout (30s x 6 = 180s)
+      VisibilityTimeout: 180
+      MessageRetentionPeriod: 345600 # 4 days
+      ReceiveMessageWaitTimeSeconds: 20
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt IngestDLQ.Arn
+        maxReceiveCount: 3
+
+  IngestQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref IngestQueue]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowSourceBucketToSendMessages
+            Effect: Allow
+            Principal:
+              Service: s3.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt IngestQueue.Arn
+            Condition:
+              ArnLike:
+                # Built from the bucket name (not GetAtt) to avoid a circular dependency with the bucket notification
+                'aws:SourceArn': !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-source-${AWS::AccountId}-${AWS::Region}'
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+
+  DlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-dlq-not-empty'
+      AlarmDescription: Messages landed in the dead-letter queue - an upload event could not be dispatched after 3 attempts.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt IngestDLQ.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref JobTopic]
+
+  # -------------------------------------------------------------------------
+  # Notifications: SNS
+  # -------------------------------------------------------------------------
+  JobTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${ProjectName}-job-events'
+      DisplayName: Image pipeline job events
+
+  JobEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasNotificationEmail
+    Properties:
+      TopicArn: !Ref JobTopic
+      Protocol: email
+      Endpoint: !Ref NotificationEmail
+
+  # -------------------------------------------------------------------------
+  # Storage: S3 source + destination buckets
+  # -------------------------------------------------------------------------
+  SourceBucket:
+    Type: AWS::S3::Bucket
+    DependsOn: IngestQueuePolicy
+    Properties:
+      BucketName: !Sub '${ProjectName}-source-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [PUT]
+            AllowedOrigins: [!Ref AllowedOrigin]
+            AllowedHeaders: ['*']
+            ExposedHeaders: [ETag]
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: TierThenExpireOriginals
+            Status: Enabled
+            Prefix: uploads/
+            Transitions:
+              - StorageClass: STANDARD_IA
+                TransitionInDays: 30
+            ExpirationInDays: 365
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      NotificationConfiguration:
+        QueueConfigurations:
+          - Event: 's3:ObjectCreated:*'
+            Queue: !GetAtt IngestQueue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: uploads/
+
+  SourceBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SourceBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt SourceBucket.Arn
+              - !Sub '${SourceBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+
+  DestinationBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${ProjectName}-processed-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireIntermediateFiles
+            Status: Enabled
+            Prefix: intermediate/
+            ExpirationInDays: 1
+          - Id: TierProcessedImages
+            Status: Enabled
+            Prefix: processed/
+            Transitions:
+              - StorageClass: INTELLIGENT_TIERING
+                TransitionInDays: 30
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  DestinationBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DestinationBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt DestinationBucket.Arn
+              - !Sub '${DestinationBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+          - Sid: AllowCloudFrontReadProcessedOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${DestinationBucket.Arn}/processed/*'
+            Condition:
+              StringEquals:
+                'AWS:SourceArn': !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistribution}'
+
+  # -------------------------------------------------------------------------
+  # Delivery: CloudFront with Origin Access Control
+  # -------------------------------------------------------------------------
+  CloudFrontOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-oac'
+        Description: Lets CloudFront read the private processed-images bucket
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  CloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub '${ProjectName} processed images'
+        PriceClass: !Ref CloudFrontPriceClass
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        Origins:
+          - Id: processed-images
+            DomainName: !GetAtt DestinationBucket.RegionalDomainName
+            # Only the processed/ prefix is exposed; URLs look like https://<domain>/<imageId>/thumbnail.webp
+            OriginPath: /processed
+            OriginAccessControlId: !GetAtt CloudFrontOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: processed-images
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          # Managed-CachingOptimized: honours the origin's Cache-Control (1 year, immutable) up to a 1 year max TTL
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          # Managed-SecurityHeadersPolicy: HSTS, X-Content-Type-Options, X-Frame-Options, ...
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+
+  # -------------------------------------------------------------------------
+  # Data: DynamoDB image metadata
+  # -------------------------------------------------------------------------
+  ImageTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-images'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: imageId
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: imageId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: StatusIndex # e.g. "list all FAILED images, newest first"
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification: # abandoned PENDING_UPLOAD records are removed automatically
+        AttributeName: expiresAt
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # -------------------------------------------------------------------------
+  # Lambda layer: Pillow (built by `sam build`)
+  # -------------------------------------------------------------------------
+  PillowLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub '${ProjectName}-pillow'
+      Description: Pillow image processing library
+      ContentUri: layers/pillow/
+      CompatibleRuntimes: [python3.12]
+      CompatibleArchitectures: [x86_64]
+      RetentionPolicy: Delete
+    Metadata:
+      BuildMethod: python3.12
+      BuildArchitecture: x86_64
+
+  # -------------------------------------------------------------------------
+  # API Gateway (HTTP API) + upload/status functions
+  # -------------------------------------------------------------------------
+  ImageApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Description: Pre-signed upload URLs and image status
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [Content-Type]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  PresignFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Creates an image record and returns a pre-signed S3 upload URL
+      CodeUri: src/presign/
+      Handler: app.handler
+      Environment:
+        Variables:
+          SOURCE_BUCKET: !Ref SourceBucket
+          TABLE_NAME: !Ref ImageTable
+          MAX_UPLOAD_MB: !Ref MaxUploadMB
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub '${SourceBucket.Arn}/uploads/*'
+            - Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt ImageTable.Arn
+      Events:
+        CreateUpload:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ImageApi
+            Path: /uploads
+            Method: POST
+
+  StatusFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Returns the processing status and CloudFront URLs of an image
+      CodeUri: src/status/
+      Handler: app.handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ImageTable
+          CDN_DOMAIN: !GetAtt CloudFrontDistribution.DomainName
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt ImageTable.Arn
+      Events:
+        GetImage:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ImageApi
+            Path: /images/{imageId}
+            Method: GET
+
+  # -------------------------------------------------------------------------
+  # SQS consumer: starts one Step Functions execution per uploaded image
+  # -------------------------------------------------------------------------
+  DispatcherFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Polls the ingest queue and starts the image workflow
+      CodeUri: src/dispatcher/
+      Handler: app.handler
+      Timeout: 30
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Ref ImageWorkflow
+          TABLE_NAME: !Ref ImageTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: states:StartExecution
+              Resource: !Ref ImageWorkflow
+            - Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt ImageTable.Arn
+      Events:
+        IngestQueue:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt IngestQueue.Arn
+            BatchSize: 10
+            MaximumBatchingWindowInSeconds: 5
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig:
+              MaximumConcurrency: 5
+
+  # -------------------------------------------------------------------------
+  # Image processing functions (one code package, four handlers, shared Pillow layer)
+  # -------------------------------------------------------------------------
+  ValidateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Checks size, format, pixel count and integrity of the uploaded image
+      CodeUri: src/processor/
+      Handler: handlers.validate
+      MemorySize: 1024
+      Timeout: 60
+      Layers: [!Ref PillowLayer]
+      Environment:
+        Variables:
+          MAX_UPLOAD_MB: !Ref MaxUploadMB
+          MAX_PIXELS: '50000000'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${SourceBucket.Arn}/uploads/*'
+
+  ResizeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Resizes the image to the thumbnail or full-resolution variant
+      CodeUri: src/processor/
+      Handler: handlers.resize
+      MemorySize: 1024
+      Timeout: 60
+      Layers: [!Ref PillowLayer]
+      Environment:
+        Variables:
+          DEST_BUCKET: !Ref DestinationBucket
+          OUTPUT_FORMAT: !Ref OutputFormat
+          THUMBNAIL_MAX_PX: '320'
+          FULL_MAX_PX: '1920'
+          QUALITY: '85'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${SourceBucket.Arn}/uploads/*'
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource:
+                - !Sub '${DestinationBucket.Arn}/processed/*'
+                - !Sub '${DestinationBucket.Arn}/intermediate/*'
+
+  WatermarkFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Stamps a text watermark on the resized full-resolution image
+      CodeUri: src/processor/
+      Handler: handlers.watermark
+      MemorySize: 1024
+      Timeout: 60
+      Layers: [!Ref PillowLayer]
+      Environment:
+        Variables:
+          DEST_BUCKET: !Ref DestinationBucket
+          OUTPUT_FORMAT: !Ref OutputFormat
+          WATERMARK_TEXT: !Ref WatermarkText
+          QUALITY: '85'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${DestinationBucket.Arn}/intermediate/*'
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub '${DestinationBucket.Arn}/processed/*'
+
+  MetadataFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Extracts dimensions, format and basic EXIF data and stores them in DynamoDB
+      CodeUri: src/processor/
+      Handler: handlers.extract_metadata
+      MemorySize: 512
+      Timeout: 60
+      Layers: [!Ref PillowLayer]
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ImageTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${SourceBucket.Arn}/uploads/*'
+            - Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt ImageTable.Arn
+
+  # -------------------------------------------------------------------------
+  # Step Functions (Standard) workflow
+  # -------------------------------------------------------------------------
+  WorkflowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/vendedlogs/states/${ProjectName}-workflow'
+      RetentionInDays: 14
+
+  ImageWorkflow:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub '${ProjectName}-workflow'
+      Type: STANDARD
+      DefinitionUri: statemachine/image_workflow.asl.json
+      DefinitionSubstitutions:
+        ValidateFunctionArn: !GetAtt ValidateFunction.Arn
+        ResizeFunctionArn: !GetAtt ResizeFunction.Arn
+        WatermarkFunctionArn: !GetAtt WatermarkFunction.Arn
+        MetadataFunctionArn: !GetAtt MetadataFunction.Arn
+        TableName: !Ref ImageTable
+        TopicArn: !Ref JobTopic
+      Tracing:
+        Enabled: true
+      Logging:
+        Level: ALL
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: !GetAtt WorkflowLogGroup.Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ValidateFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ResizeFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref WatermarkFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref MetadataFunction
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt ImageTable.Arn
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref JobTopic
+            - Effect: Allow
+              Action:
+                - logs:CreateLogDelivery
+                - logs:GetLogDelivery
+                - logs:UpdateLogDelivery
+                - logs:DeleteLogDelivery
+                - logs:ListLogDeliveries
+                - logs:PutResourcePolicy
+                - logs:DescribeResourcePolicies
+                - logs:DescribeLogGroups
+              Resource: '*'
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the HTTP API (POST /uploads, GET /images/{imageId})
+    Value: !Sub 'https://${ImageApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  CloudFrontDomain:
+    Description: CloudFront domain that serves processed images (https://<domain>/<imageId>/thumbnail.<ext>)
+    Value: !GetAtt CloudFrontDistribution.DomainName
+  SourceBucketName:
+    Description: Bucket receiving original uploads
+    Value: !Ref SourceBucket
+  DestinationBucketName:
+    Description: Private bucket holding processed images
+    Value: !Ref DestinationBucket
+  IngestQueueUrl:
+    Description: SQS queue that receives S3 upload events
+    Value: !Ref IngestQueue
+  DeadLetterQueueUrl:
+    Description: Dead-letter queue for events that could not be dispatched
+    Value: !Ref IngestDLQ
+  StateMachineArn:
+    Description: Step Functions workflow
+    Value: !Ref ImageWorkflow
+  ImageTableName:
+    Description: DynamoDB table with image metadata
+    Value: !Ref ImageTable
+  JobTopicArn:
+    Description: SNS topic for job completion/failure notifications
+    Value: !Ref JobTopic

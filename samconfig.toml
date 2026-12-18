@@ -1,0 +1,14 @@
+version = 0.1
+
+[default.global.parameters]
+stack_name = "serverless-image-pipeline"
+
+[default.build.parameters]
+use_container = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+# Optional overrides, for example:
+# parameter_overrides = "ProjectName=image-pipeline NotificationEmail=you@example.com WatermarkText=\"My Brand\""
