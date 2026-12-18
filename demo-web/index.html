@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serverless Image Pipeline demo</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #1f2933; }
+  h1 { font-size: 1.4rem; }
+  label { display: block; margin: 1rem 0 .25rem; font-weight: 600; }
+  input[type=text] { width: 100%; padding: .5rem; box-sizing: border-box; }
+  button { margin-top: 1rem; padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; }
+  #log { margin-top: 1.5rem; padding: .75rem; background: #f4f6f8; border-radius: 6px; font-family: ui-monospace, monospace; font-size: .85rem; white-space: pre-wrap; min-height: 3rem; }
+  #results { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 1rem; }
+  #results figure { margin: 0; }
+  #results img { max-width: 100%; border: 1px solid #d3dae0; border-radius: 6px; }
+</style>
+</head>
+<body>
+<h1>Serverless Image Pipeline</h1>
+<p>Upload an image: API Gateway issues a pre-signed URL, the browser uploads straight to S3, SQS + Step Functions + Lambda process it, and CloudFront serves the result.</p>
+
+<label for="api">API URL (stack output <code>ApiUrl</code>)</label>
+<input id="api" type="text" placeholder="https://abc123.execute-api.eu-west-1.amazonaws.com">
+
+<label for="file">Image (JPEG, PNG or WebP)</label>
+<input id="file" type="file" accept="image/jpeg,image/png,image/webp">
+
+<button id="go">Upload and process</button>
+<div id="log"></div>
+<div id="results"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const logEl = $("log");
+const log = (line) => { logEl.textContent += line + "\n"; };
+$("api").value = localStorage.getItem("apiUrl") || "";
+
+$("go").addEventListener("click", async () => {
+  logEl.textContent = "";
+  $("results").innerHTML = "";
+  const api = $("api").value.trim().replace(/\/+$/, "");
+  const file = $("file").files[0];
+  if (!api || !file) { log("Enter the API URL and choose an image first."); return; }
+  localStorage.setItem("apiUrl", api);
+
+  try {
+    log("1. Requesting pre-signed upload URL...");
+    const presign = await fetch(api + "/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: file.name, contentType: file.type }),
+    });
+    const upload = await presign.json();
+    if (!presign.ok) throw new Error(upload.message || presign.statusText);
+    log("   imageId " + upload.imageId);
+
+    log("2. Uploading directly to S3...");
+    const put = await fetch(upload.uploadUrl, { method: "PUT", headers: upload.headers, body: file });
+    if (!put.ok) throw new Error("S3 upload failed: " + put.status);
+
+    log("3. Waiting for the workflow...");
+    for (let attempt = 1; attempt <= 40; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const info = await (await fetch(api + upload.statusUrl)).json();
+      log("   [" + attempt + "] " + info.status);
+      if (info.status === "COMPLETED") {
+        log("4. Done: " + info.width + "x" + info.height + " " + info.format + (info.camera ? ", " + info.camera : ""));
+        for (const [label, url] of Object.entries(info.urls)) {
+          const figure = document.createElement("figure");
+          const img = document.createElement("img");
+          img.src = url;
+          img.alt = label;
+          const caption = document.createElement("figcaption");
+          caption.textContent = label;
+          figure.append(img, caption);
+          $("results").append(figure);
+        }
+        return;
+      }
+      if (info.status === "FAILED") throw new Error("Workflow failed: " + (info.errorType || "unknown error"));
+    }
+    throw new Error("Timed out waiting for the workflow.");
+  } catch (error) {
+    log("Error: " + error.message);
+  }
+});
+</script>
+</body>
+</html>
