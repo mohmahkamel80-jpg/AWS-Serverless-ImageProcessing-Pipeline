@@ -1,0 +1,211 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1570" height="960" viewBox="0 0 1570 960" font-family="Liberation Sans, Arial, Helvetica, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#232F3E"/></marker><marker id="arrow-side" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker></defs>
+<rect width="1570" height="960" fill="#ffffff"/>
+<text x="20" y="34" font-size="22" font-weight="bold" fill="#232F3E">Serverless Image Processing Pipeline</text>
+<text x="20" y="56" font-size="13" fill="#687078">S3 + SQS + Lambda + Step Functions + DynamoDB + CloudFront + SNS</text>
+<rect x="160" y="64" width="1385" height="881" rx="6" fill="none" stroke="#232F3E" stroke-width="2"/>
+<text x="172" y="86" font-size="15" font-weight="bold" fill="#232F3E">AWS Cloud</text>
+<rect x="172" y="98" width="410" height="207" rx="8" fill="#F7F9FA" stroke="#8C98A4" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="184" y="120" font-size="13" font-weight="bold" fill="#545B64">Upload API</text>
+<rect x="172" y="460" width="630" height="425" rx="8" fill="#F7F9FA" stroke="#8C98A4" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="184" y="482" font-size="13" font-weight="bold" fill="#545B64">Event-driven ingestion</text>
+<rect x="818" y="372" width="482" height="513" rx="8" fill="#F7F9FA" stroke="#8C98A4" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="830" y="394" font-size="13" font-weight="bold" fill="#545B64">Workflow</text>
+<rect x="1330" y="110" width="200" height="530" rx="8" fill="#F7F9FA" stroke="#8C98A4" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="1342" y="132" font-size="13" font-weight="bold" fill="#545B64">Delivery</text>
+<rect x="1054" y="400" width="220" height="320" rx="8" fill="#FFF7EE" stroke="#ED7100" stroke-width="1.8"/>
+<text x="1164.0" y="424" font-size="13" font-weight="bold" fill="#232F3E" text-anchor="middle">Lambda workers</text>
+<text x="1164.0" y="440" font-size="11" fill="#687078" text-anchor="middle">Python 3.12 + Pillow layer</text>
+<rect x="1092" y="470" width="48" height="48" rx="6" fill="#ED7100"/>
+<text x="1116" y="503" font-size="26" font-weight="bold" fill="#ffffff" text-anchor="middle">λ</text>
+<text x="1116" y="535" font-size="12" font-weight="bold" fill="#232F3E" text-anchor="middle">Validate</text>
+<text x="1116" y="549" font-size="10" fill="#687078" text-anchor="middle">ValidationError</text>
+<rect x="1188" y="470" width="48" height="48" rx="6" fill="#ED7100"/>
+<text x="1212" y="503" font-size="26" font-weight="bold" fill="#ffffff" text-anchor="middle">λ</text>
+<text x="1212" y="535" font-size="12" font-weight="bold" fill="#232F3E" text-anchor="middle">Resize</text>
+<text x="1212" y="549" font-size="10" fill="#687078" text-anchor="middle">thumb + full</text>
+<rect x="1092" y="562" width="48" height="48" rx="6" fill="#ED7100"/>
+<text x="1116" y="595" font-size="26" font-weight="bold" fill="#ffffff" text-anchor="middle">λ</text>
+<text x="1116" y="627" font-size="12" font-weight="bold" fill="#232F3E" text-anchor="middle">Watermark</text>
+<text x="1116" y="641" font-size="10" fill="#687078" text-anchor="middle">Pillow text</text>
+<rect x="1188" y="562" width="48" height="48" rx="6" fill="#ED7100"/>
+<text x="1212" y="595" font-size="26" font-weight="bold" fill="#ffffff" text-anchor="middle">λ</text>
+<text x="1212" y="627" font-size="12" font-weight="bold" fill="#232F3E" text-anchor="middle">Metadata</text>
+<text x="1212" y="641" font-size="10" fill="#687078" text-anchor="middle">EXIF -&gt; DynamoDB</text>
+<text x="1164.0" y="682" font-size="11" fill="#687078" text-anchor="middle">Step Functions retries service errors,</text>
+<text x="1164.0" y="696" font-size="11" fill="#687078" text-anchor="middle">catches failures -> FAILED + SNS</text>
+<path d="M145.0,195.0 L184.0,195.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M340.0,195.0 L371,195 L371,140 L402.0,140.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M340.0,195.0 L371,195 L371,250 L402.0,250.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M80.0,224.0 L80,560 L184.0,560.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M340.0,560.0 L402.0,560.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M558.0,560.0 L620.0,560.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M776.0,560.0 L838.0,560.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M994.0,560.0 L1054,560.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1274,560.0 L1362.0,560.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1440.0,531.0 L1440.0,279.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1440.0,221.0 L1440.0,59.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M558.0,140.0 L700,140 L700,195 L838.0,195.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M558.0,250.0 L700,250 L700,195 L838.0,195.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M916.0,531.0 L916.0,224.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M1164.0,400 L1164,195 L994.0,195.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M480.0,589.0 L480.0,771.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M558.0,800.0 L620.0,800.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M776.0,800.0 L838.0,800.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M916.0,589.0 L916.0,771.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M994.0,800.0 L1086.0,800.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<rect x="616.4" y="120" width="47.199999999999996" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="640" y="132" font-size="11" fill="#545B64" text-anchor="middle">PutItem</text>
+<rect x="616.4" y="230" width="47.199999999999996" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="640" y="242" font-size="11" fill="#545B64" text-anchor="middle">GetItem</text>
+<rect x="923" y="318" width="114.39999999999999" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="926" y="330" font-size="11" fill="#545B64" text-anchor="start">UpdateItem (status)</text>
+<rect x="1065" y="175" width="125.6" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="1068" y="187" font-size="11" fill="#545B64" text-anchor="start">UpdateItem (metadata)</text>
+<rect x="487" y="678" width="136.79999999999998" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="490" y="690" font-size="11" fill="#545B64" text-anchor="start">after 3 failed receives</text>
+<rect x="565.4" y="780" width="47.199999999999996" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="589" y="792" font-size="11" fill="#545B64" text-anchor="middle">msgs&gt;=1</text>
+<rect x="789.0" y="780" width="36.0" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="807" y="792" font-size="11" fill="#545B64" text-anchor="middle">alarm</text>
+<rect x="923" y="678" width="47.199999999999996" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="926" y="690" font-size="11" fill="#545B64" text-anchor="start">Publish</text>
+<rect x="1021.2" y="780" width="41.599999999999994" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="1042" y="792" font-size="11" fill="#545B64" text-anchor="middle">notify</text>
+<rect x="213.2" y="250" width="97.6" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="262" y="262" font-size="11" fill="#545B64" text-anchor="middle">GET /images/{id}</text>
+<rect x="15.0" y="166.0" width="130" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="23.0" y="178" width="34" height="34" rx="5" fill="#232F3E"/>
+<text x="40.0" y="199" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">App</text>
+<text x="64.0" y="192" font-size="12.5" font-weight="bold" fill="#232F3E">Client</text>
+<text x="64.0" y="208" font-size="10.5" fill="#687078">browser / app</text>
+<rect x="184.0" y="166.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="192.0" y="178" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="209.0" y="199" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">API</text>
+<text x="233.0" y="192" font-size="12.5" font-weight="bold" fill="#232F3E">API Gateway</text>
+<text x="233.0" y="208" font-size="10.5" fill="#687078">HTTP API</text>
+<rect x="402.0" y="111.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="410.0" y="123" width="34" height="34" rx="5" fill="#ED7100"/>
+<text x="427.0" y="146" font-size="18" font-weight="bold" fill="#ffffff" text-anchor="middle">λ</text>
+<text x="451.0" y="137" font-size="12.5" font-weight="bold" fill="#232F3E">Lambda</text>
+<text x="451.0" y="153" font-size="10.5" fill="#687078">presign URL</text>
+<rect x="402.0" y="221.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="410.0" y="233" width="34" height="34" rx="5" fill="#ED7100"/>
+<text x="427.0" y="256" font-size="18" font-weight="bold" fill="#ffffff" text-anchor="middle">λ</text>
+<text x="451.0" y="247" font-size="12.5" font-weight="bold" fill="#232F3E">Lambda</text>
+<text x="451.0" y="263" font-size="10.5" fill="#687078">status lookup</text>
+<rect x="838.0" y="166.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="846.0" y="178" width="34" height="34" rx="5" fill="#C925D1"/>
+<text x="863.0" y="199" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">DDB</text>
+<text x="887.0" y="192" font-size="12.5" font-weight="bold" fill="#232F3E">DynamoDB</text>
+<text x="887.0" y="208" font-size="10.5" fill="#687078">image metadata</text>
+<rect x="184.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="192.0" y="543" width="34" height="34" rx="5" fill="#7AA116"/>
+<text x="209.0" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">S3</text>
+<text x="233.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">S3</text>
+<text x="233.0" y="573" font-size="10.5" fill="#687078">source bucket</text>
+<rect x="402.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="410.0" y="543" width="34" height="34" rx="5" fill="#E7157B"/>
+<text x="427.0" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">SQS</text>
+<text x="451.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">SQS</text>
+<text x="451.0" y="573" font-size="10.5" fill="#687078">ingest queue</text>
+<rect x="620.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="628.0" y="543" width="34" height="34" rx="5" fill="#ED7100"/>
+<text x="645.0" y="566" font-size="18" font-weight="bold" fill="#ffffff" text-anchor="middle">λ</text>
+<text x="669.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">Lambda</text>
+<text x="669.0" y="573" font-size="10.5" fill="#687078">dispatcher</text>
+<rect x="838.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="846.0" y="543" width="34" height="34" rx="5" fill="#E7157B"/>
+<text x="863.0" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">SF</text>
+<text x="887.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">Step Functions</text>
+<text x="887.0" y="573" font-size="10.5" fill="#687078">Standard workflow</text>
+<rect x="1362.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="1370.0" y="543" width="34" height="34" rx="5" fill="#7AA116"/>
+<text x="1387.0" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">S3</text>
+<text x="1411.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">S3</text>
+<text x="1411.0" y="573" font-size="10.5" fill="#687078">processed bucket</text>
+<rect x="1362.0" y="221.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="1370.0" y="233" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="1387.0" y="254" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">CF</text>
+<text x="1411.0" y="247" font-size="12.5" font-weight="bold" fill="#232F3E">CloudFront</text>
+<text x="1411.0" y="263" font-size="10.5" fill="#687078">global CDN</text>
+<rect x="1380.0" y="1.0" width="120" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="1388.0" y="13" width="34" height="34" rx="5" fill="#232F3E"/>
+<text x="1405.0" y="34" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">Web</text>
+<text x="1429.0" y="27" font-size="12.5" font-weight="bold" fill="#232F3E">Viewers</text>
+<text x="1429.0" y="43" font-size="10.5" fill="#687078">worldwide</text>
+<rect x="402.0" y="771.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="410.0" y="783" width="34" height="34" rx="5" fill="#E7157B"/>
+<text x="427.0" y="804" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">DLQ</text>
+<text x="451.0" y="797" font-size="12.5" font-weight="bold" fill="#232F3E">SQS</text>
+<text x="451.0" y="813" font-size="10.5" fill="#687078">dead-letter queue</text>
+<rect x="620.0" y="771.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="628.0" y="783" width="34" height="34" rx="5" fill="#E7157B"/>
+<text x="645.0" y="804" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">CW</text>
+<text x="669.0" y="797" font-size="12.5" font-weight="bold" fill="#232F3E">CloudWatch</text>
+<text x="669.0" y="813" font-size="10.5" fill="#687078">DLQ alarm</text>
+<rect x="838.0" y="771.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="846.0" y="783" width="34" height="34" rx="5" fill="#E7157B"/>
+<text x="863.0" y="804" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">SNS</text>
+<text x="887.0" y="797" font-size="12.5" font-weight="bold" fill="#232F3E">SNS</text>
+<text x="887.0" y="813" font-size="10.5" fill="#687078">job events topic</text>
+<rect x="1086.0" y="771.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="1094.0" y="783" width="34" height="34" rx="5" fill="#232F3E"/>
+<text x="1111.0" y="806" font-size="18" font-weight="bold" fill="#ffffff" text-anchor="middle">@</text>
+<text x="1135.0" y="797" font-size="12.5" font-weight="bold" fill="#232F3E">Subscribers</text>
+<text x="1135.0" y="813" font-size="10.5" fill="#687078">email / HTTPS / SQS</text>
+<circle cx="165" cy="195" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="165" y="199" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+<circle cx="371" cy="168" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="371" y="172" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+<circle cx="132" cy="560" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="132" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+<circle cx="371" cy="560" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="371" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+<circle cx="589" cy="560" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="589" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+<circle cx="807" cy="560" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="807" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">6</text>
+<circle cx="1024" cy="560" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="1024" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">7</text>
+<circle cx="1316" cy="560" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="1316" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">8</text>
+<circle cx="1440" cy="405" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="1440" y="409" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">9</text>
+<circle cx="1440" cy="150" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="1440" y="154" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">10</text>
+<rect x="1308" y="672" width="230" height="258" rx="8" fill="#ffffff" stroke="#9AA5B1"/>
+<text x="1320" y="694" font-size="13" font-weight="bold" fill="#232F3E">Request flow</text>
+<circle cx="1328" cy="710" r="8" fill="#232F3E"/>
+<text x="1328" y="714" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+<text x="1344" y="714" font-size="11" fill="#232F3E">POST /uploads</text>
+<circle cx="1328" cy="730" r="8" fill="#232F3E"/>
+<text x="1328" y="734" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+<text x="1344" y="734" font-size="11" fill="#232F3E">Presign Lambda returns URL</text>
+<circle cx="1328" cy="750" r="8" fill="#232F3E"/>
+<text x="1328" y="754" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+<text x="1344" y="754" font-size="11" fill="#232F3E">PUT image to S3 (pre-signed)</text>
+<circle cx="1328" cy="770" r="8" fill="#232F3E"/>
+<text x="1328" y="774" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+<text x="1344" y="774" font-size="11" fill="#232F3E">S3 ObjectCreated -&gt; SQS</text>
+<circle cx="1328" cy="790" r="8" fill="#232F3E"/>
+<text x="1328" y="794" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+<text x="1344" y="794" font-size="11" fill="#232F3E">Lambda polls SQS (batch of 10)</text>
+<circle cx="1328" cy="810" r="8" fill="#232F3E"/>
+<text x="1328" y="814" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">6</text>
+<text x="1344" y="814" font-size="11" fill="#232F3E">StartExecution (one per image)</text>
+<circle cx="1328" cy="830" r="8" fill="#232F3E"/>
+<text x="1328" y="834" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">7</text>
+<text x="1344" y="834" font-size="11" fill="#232F3E">Validate, then 3 parallel steps</text>
+<circle cx="1328" cy="850" r="8" fill="#232F3E"/>
+<text x="1328" y="854" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">8</text>
+<text x="1344" y="854" font-size="11" fill="#232F3E">PutObject to processed/ prefix</text>
+<circle cx="1328" cy="870" r="8" fill="#232F3E"/>
+<text x="1328" y="874" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">9</text>
+<text x="1344" y="874" font-size="11" fill="#232F3E">CloudFront reads via OAC</text>
+<circle cx="1328" cy="890" r="8" fill="#232F3E"/>
+<text x="1328" y="894" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">10</text>
+<text x="1344" y="894" font-size="11" fill="#232F3E">Cached HTTPS to viewers</text>
+<line x1="1320" y1="912" x2="1352" y2="912" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="1360" y="916" font-size="11" fill="#545B64">supporting flows (data, alarms)</text>
+</svg>
